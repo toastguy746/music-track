@@ -1,0 +1,404 @@
+<!DOCTYPE html>
+<html lang="ko" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>트랙 분리</title>
+<script>
+  try { document.documentElement.dataset.theme = localStorage.getItem('theme') || 'dark'; } catch (e) {}
+</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+  /* 기본 = 다크 */
+  :root {
+    color-scheme: dark;
+    --paper: #0f1522;
+    --panel: #18202f;
+    --ink: #e8edf5;
+    --ink-fg: #0f1522;       /* ink 배경 위의 글자색 */
+    --ink-hover: #ffffff;
+    --muted: #93a0b6;
+    --line: #2c3850;
+    --hover: #222c40;
+    --track: #2a3448;
+    --vocal: #ff6b97;
+    --bass: #a98bff;
+    --guitar: #ffc24b;
+    --drums: #ff8a5c;
+    --keys: #4fb3ff;
+    --vocal-bg: #2a1822;
+    --err: #ff8a80;
+    --err-bg: #2a1a1a;
+    --err-line: #5a2f2c;
+  }
+  :root[data-theme="light"] {
+    color-scheme: light;
+    --paper: #eef1f4;
+    --panel: #ffffff;
+    --ink: #17233a;
+    --ink-fg: #ffffff;
+    --ink-hover: #26375a;
+    --muted: #5d6b82;
+    --line: #c9d1db;
+    --hover: #dfe5ec;
+    --track: #dbe1e8;
+    --vocal: #d63a6a;
+    --bass: #6c47d6;
+    --guitar: #b87400;
+    --drums: #c8541f;
+    --keys: #1272c4;
+    --vocal-bg: #fdecf1;
+    --err: #b3261e;
+    --err-bg: #ffffff;
+    --err-line: #e3b4b0;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    background: var(--paper);
+    color: var(--ink);
+    font-family: "IBM Plex Sans KR", "Malgun Gothic", "Apple SD Gothic Neo", sans-serif;
+    display: flex; flex-direction: column;
+    height: 100vh; height: 100dvh;
+    overflow: hidden;
+    transition: background .2s, color .2s;
+  }
+  header {
+    flex: none; display: flex; align-items: center; justify-content: space-between;
+    padding: 12px 24px; font-weight: 700; font-size: 18px; letter-spacing: -0.01em;
+  }
+  main { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; padding: 0 20px 16px; }
+  [hidden] { display: none !important; }
+  button { font: inherit; cursor: pointer; }
+  button:focus-visible, input:focus-visible, a:focus-visible, .drop:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
+
+  /* 업로드 */
+  .drop {
+    width: min(640px, 100%); aspect-ratio: 16 / 10; max-height: 100%;
+    border: 2px dashed var(--ink); border-radius: 20px;
+    background: var(--panel);
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px;
+    text-align: center; padding: 24px;
+    transition: background .15s, border-color .15s;
+  }
+  .drop.over { background: var(--vocal-bg); border-color: var(--vocal); border-style: solid; }
+  .bars { display: flex; align-items: center; gap: 4px; height: 56px; }
+  .bars i { display: block; width: 4px; border-radius: 2px; background: var(--ink); height: var(--h); opacity: .85; }
+  .drop.over .bars i { background: var(--vocal); animation: bounce .7s ease-in-out infinite alternate; animation-delay: var(--d); }
+  @keyframes bounce { to { height: calc(var(--h) * .35); } }
+  .drop h1 { margin: 0; font-size: 22px; font-weight: 700; letter-spacing: -0.02em; }
+  .drop p { margin: 0; color: var(--muted); font-size: 14px; }
+  .btn {
+    background: var(--ink); color: var(--ink-fg); border: 0; border-radius: 10px;
+    padding: 12px 26px; font-size: 16px; font-weight: 500;
+  }
+  .btn:hover { background: var(--ink-hover); }
+  .btn.ghost { background: transparent; color: var(--ink); border: 1.5px solid var(--ink); padding: 8px 16px; font-size: 14px; }
+  .btn.ghost:hover { background: var(--hover); }
+
+  /* 처리 중 */
+  .busy { width: min(520px, 100%); text-align: center; }
+  .busy h2 { margin: 0 0 6px; font-size: 20px; }
+  .busy p { margin: 0 0 22px; color: var(--muted); font-size: 14px; }
+  .meter { height: 10px; background: var(--track); border-radius: 5px; overflow: hidden; }
+  .meter > div { height: 100%; width: 0%; background: var(--ink); transition: width .4s; }
+  .busy .pct { margin-top: 10px; font-variant-numeric: tabular-nums; font-size: 14px; }
+  .error { color: var(--err); white-space: pre-wrap; text-align: left; font-size: 13px; background: var(--err-bg); border: 1px solid var(--err-line); border-radius: 10px; padding: 12px; margin-top: 16px; max-height: 180px; overflow: auto; }
+
+  /* 결과: 5트랙이 한 화면에 들어오도록 세로 공간을 균등 분할 */
+  .result { width: min(1200px, 100%); height: 100%; display: flex; flex-direction: column; min-height: 0; overflow-y: auto; }
+  .bar { flex: none; display: flex; align-items: center; gap: 14px; margin-bottom: 10px; flex-wrap: wrap; }
+  .bar .title { font-weight: 700; font-size: 17px; flex: 1; min-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .play { width: 42px; height: 42px; border-radius: 50%; border: 0; background: var(--ink); color: var(--ink-fg); display: grid; place-items: center; }
+  .play svg { width: 18px; height: 18px; fill: var(--ink-fg); }
+  .time { font-variant-numeric: tabular-nums; color: var(--muted); font-size: 14px; min-width: 96px; }
+
+  .lanes { flex: 1; min-height: 0; display: grid; grid-template-rows: repeat(5, minmax(72px, 1fr)); gap: 8px; }
+  .lane { background: var(--panel); border-radius: 12px; display: grid; grid-template-columns: 210px 1fr; overflow: hidden; border: 1px solid var(--line); min-height: 0; }
+  .meta { padding: 6px 12px; border-right: 1px solid var(--line); border-left: 6px solid var(--c); display: flex; flex-direction: column; justify-content: center; gap: 6px; min-width: 0; }
+  .meta .row { display: flex; gap: 8px; align-items: center; justify-content: space-between; }
+  .meta strong { font-size: 16px; color: var(--c); }
+  .mini { border: 1.5px solid var(--line); background: var(--panel); border-radius: 8px; padding: 3px 10px; font-size: 12px; color: var(--ink); }
+  .mini[aria-pressed="true"] { background: var(--ink); color: var(--ink-fg); border-color: var(--ink); }
+  .meta input[type=range] { flex: 1; min-width: 0; margin: 0; accent-color: var(--c); }
+  .dl { flex: none; text-align: center; text-decoration: none; background: var(--c); color: var(--ink-fg); border-radius: 8px; padding: 4px 9px; font-size: 12px; font-weight: 700; }
+  .dl:hover { filter: brightness(.9); }
+  .wave { position: relative; min-height: 0; height: 100%; cursor: pointer; }
+  .wave canvas { width: 100%; height: 100%; display: block; }
+  .head { position: absolute; top: 0; bottom: 0; left: 0; width: 2px; background: var(--ink); pointer-events: none; }
+
+  /* 다크/화이트 전환 (헤더 오른쪽) */
+  .theme {
+    display: inline-flex; align-items: center; gap: 8px;
+    background: var(--panel); color: var(--ink);
+    border: 1.5px solid var(--ink); border-radius: 999px;
+    padding: 6px 14px 6px 10px; font-size: 14px; font-weight: 500;
+  }
+  .theme:hover { background: var(--hover); }
+  .theme .knob { width: 34px; height: 20px; border-radius: 10px; background: var(--track); position: relative; border: 1px solid var(--line); }
+  .theme .knob::after { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: var(--ink); transition: transform .2s; }
+  :root[data-theme="light"] .theme .knob::after { transform: translateX(14px); }
+
+  @media (max-width: 640px) {
+    header { padding: 10px 14px; font-size: 16px; }
+    main { padding: 0 10px 10px; }
+    .lane { grid-template-columns: 128px 1fr; }
+    .meta { padding: 4px 8px; border-left-width: 4px; }
+    .dl-text { display: none; }
+    .drop { aspect-ratio: auto; min-height: 320px; }
+  }
+  @media (prefers-reduced-motion: reduce) { .drop.over .bars i { animation: none; } .theme .knob::after { transition: none; } }
+</style>
+</head>
+<body>
+<header>
+  <span>악기별 트랙 분리</span>
+  <button class="theme" id="theme" type="button" aria-label="화면 모드 전환">
+    <span class="knob" aria-hidden="true"></span><span id="theme-label">다크</span>
+  </button>
+</header>
+<main>
+
+  <!-- 1. 업로드 -->
+  <section id="view-upload" class="drop" tabindex="0" aria-label="노래 파일 업로드">
+    <div class="bars" id="bars" aria-hidden="true"></div>
+    <h1>노래 파일을 여기에 끌어다 놓으세요</h1>
+    <p>mp3, wav, flac, m4a, ogg · 최대 300MB</p>
+    <button class="btn" id="pick" type="button">파일 선택</button>
+    <input type="file" id="file" accept=".mp3,.wav,.flac,.m4a,.ogg,.aac,.wma,audio/*" hidden>
+  </section>
+
+  <!-- 2. 처리 중 -->
+  <section id="view-busy" class="busy" hidden>
+    <h2 id="busy-title">악기별로 나누는 중</h2>
+    <p id="busy-sub">보컬·베이스·기타·드럼·건반으로 분리합니다. 곡 길이와 컴퓨터 성능에 따라 몇 분 걸릴 수 있어요.</p>
+    <div class="meter"><div id="meter"></div></div>
+    <div class="pct" id="pct">0%</div>
+    <div class="error" id="err" hidden></div>
+    <button class="btn ghost" id="retry" type="button" hidden style="margin-top:16px">다시 시도</button>
+  </section>
+
+  <!-- 3. 결과 -->
+  <section id="view-result" class="result" hidden>
+    <div class="bar">
+      <button class="play" id="play" type="button" aria-label="재생">
+        <svg viewBox="0 0 24 24" id="icon-play"><path d="M7 4l13 8-13 8z"/></svg>
+        <svg viewBox="0 0 24 24" id="icon-pause" style="display:none"><path d="M6 4h4v16H6zM14 4h4v16h-4z"/></svg>
+      </button>
+      <span class="time" id="time">0:00 / 0:00</span>
+      <span class="title" id="song"></span>
+      <button class="btn ghost" id="again" type="button">다른 노래</button>
+    </div>
+    <div class="lanes" id="lanes"></div>
+  </section>
+
+</main>
+
+<script>
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const views = { upload: $('#view-upload'), busy: $('#view-busy'), result: $('#view-result') };
+const show = n => Object.entries(views).forEach(([k, v]) => v.hidden = k !== n);
+
+/* ---------- 트랙 정의 (5개) ---------- */
+const TRACKS = [
+  { k: 'vocals', name: '보컬',   c: '--vocal' },
+  { k: 'bass',   name: '베이스', c: '--bass' },
+  { k: 'guitar', name: '기타',   c: '--guitar' },
+  { k: 'drums',  name: '드럼',   c: '--drums' },
+  { k: 'keys',   name: '건반',   c: '--keys' },
+];
+const KEYS = TRACKS.map(t => t.k);
+const COLOR_VAR = Object.fromEntries(TRACKS.map(t => [t.k, t.c]));
+
+$('#lanes').innerHTML = TRACKS.map(t => `
+  <div class="lane" style="--c: var(${t.c})">
+    <div class="meta">
+      <div class="row"><strong>${t.name}</strong><button class="mini" data-mute="${t.k}" aria-pressed="false">음소거</button></div>
+      <div class="row">
+        <input type="range" min="0" max="100" value="100" data-vol="${t.k}" aria-label="${t.name} 볼륨">
+        <a class="dl" href="#" data-dl="${t.k}" download aria-label="${t.name} 다운로드 (WAV)" title="${t.name} 다운로드 (WAV)">↓<span class="dl-text"> WAV</span></a>
+      </div>
+    </div>
+    <div class="wave" data-wave="${t.k}"><canvas></canvas><div class="head"></div></div>
+  </div>`).join('');
+
+/* ---------- 테마 ---------- */
+function applyTheme(t) {
+  document.documentElement.dataset.theme = t;
+  try { localStorage.setItem('theme', t); } catch (e) {}
+  $('#theme-label').textContent = t === 'dark' ? '다크' : '화이트';
+  $('#theme').setAttribute('aria-label', t === 'dark' ? '화이트 모드로 전환' : '다크 모드로 전환');
+  window.dispatchEvent(new Event('themechange'));
+}
+$('#theme').onclick = () => applyTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark');
+applyTheme(document.documentElement.dataset.theme || 'dark');
+
+// 드롭 영역 장식 막대
+$('#bars').innerHTML = Array.from({ length: 28 }, (_, i) => {
+  const h = 10 + Math.abs(Math.sin(i * 0.7) * 34) + (i % 3) * 4;
+  return `<i style="--h:${h.toFixed(0)}px;height:${h.toFixed(0)}px;--d:${(i % 7) * 0.08}s"></i>`;
+}).join('');
+
+/* ---------- 업로드 ---------- */
+const drop = views.upload, fileInput = $('#file');
+let jobId = null, lastFile = null, timer = null;
+
+$('#pick').onclick = () => fileInput.click();
+drop.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fileInput.click(); } });
+fileInput.onchange = () => handleFile(fileInput.files[0]);
+['dragenter', 'dragover'].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.add('over'); }));
+['dragleave', 'drop'].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.remove('over'); }));
+drop.addEventListener('drop', e => handleFile(e.dataTransfer.files[0]));
+// 창 어디에 놓아도 브라우저가 파일을 열어버리지 않게
+['dragover', 'drop'].forEach(t => window.addEventListener(t, e => e.preventDefault()));
+
+const BUSY_SUB = '보컬·베이스·기타·드럼·건반으로 분리합니다. 곡 길이와 컴퓨터 성능에 따라 몇 분 걸릴 수 있어요.';
+function setProgress(p, title, sub) {
+  $('#meter').style.width = p + '%';
+  $('#pct').textContent = Math.round(p) + '%';
+  if (title) $('#busy-title').textContent = title;
+  if (sub) $('#busy-sub').textContent = sub;
+}
+function fail(msg) {
+  clearInterval(timer);
+  $('#busy-title').textContent = '분리하지 못했어요';
+  $('#busy-sub').textContent = '아래 메시지를 확인해 주세요.';
+  $('#err').hidden = false; $('#err').textContent = msg;
+  $('#retry').hidden = false;
+}
+
+async function handleFile(file) {
+  if (!file) return;
+  lastFile = file;
+  $('#err').hidden = true; $('#retry').hidden = true;
+  show('busy');
+  setProgress(0, '파일을 올리는 중', '잠시만 기다려 주세요.');
+  try {
+    const fd = new FormData(); fd.append('file', file);
+    const r = await fetch('/upload', { method: 'POST', body: fd });
+    const j = await r.json();
+    if (!r.ok) return fail(j.error || '업로드에 실패했습니다.');
+    jobId = j.job_id;
+    setProgress(0, '악기별로 나누는 중', BUSY_SUB);
+    timer = setInterval(poll, 1000);
+  } catch (e) { fail('서버에 연결할 수 없습니다. python app.py 가 실행 중인지 확인해 주세요.'); }
+}
+async function poll() {
+  try {
+    const j = await (await fetch('/status/' + jobId)).json();
+    if (j.status === 'error') return fail(j.message);
+    setProgress(j.progress);
+    if (j.status === 'done') { clearInterval(timer); loadResult(j.name); }
+  } catch (e) { fail('서버와 연결이 끊겼습니다.'); }
+}
+$('#retry').onclick = () => lastFile ? handleFile(lastFile) : reset();
+$('#again').onclick = reset;
+function reset() {
+  stop(); clearInterval(timer); fileInput.value = ''; show('upload');
+}
+
+/* ---------- 재생 / 파형 ---------- */
+let ctx = null, buffers = {}, gains = {}, sources = [], vols = {}, muted = {};
+let playing = false, startedAt = 0, offset = 0, duration = 0, raf = 0;
+
+async function loadResult(name) {
+  setProgress(100, '트랙을 불러오는 중', '');
+  ctx = ctx || new (window.AudioContext || window.webkitAudioContext)();
+  buffers = {};
+  try {
+    for (const k of KEYS) {
+      const buf = await (await fetch(`/stem/${jobId}/${k}`)).arrayBuffer();
+      buffers[k] = await ctx.decodeAudioData(buf);
+      gains[k] = ctx.createGain(); gains[k].connect(ctx.destination);
+      vols[k] = 1; muted[k] = false;
+    }
+  } catch (e) { return fail('트랙을 불러오지 못했습니다.'); }
+  duration = Math.max(...KEYS.map(k => buffers[k].duration));
+  offset = 0;
+  $('#song').textContent = name;
+  $$('[data-vol]').forEach(el => el.value = 100);
+  $$('[data-mute]').forEach(el => { el.setAttribute('aria-pressed', 'false'); });
+  $$('[data-dl]').forEach(a => a.href = `/stem/${jobId}/${a.dataset.dl}?download=1`);
+  show('result');
+  drawAll(); updateUI();
+}
+
+function drawWave(canvas, buffer, color) {
+  const dpr = window.devicePixelRatio || 1;
+  const w = canvas.clientWidth, h = canvas.clientHeight;
+  canvas.width = w * dpr; canvas.height = h * dpr;
+  const g = canvas.getContext('2d'); g.scale(dpr, dpr); g.clearRect(0, 0, w, h);
+  const data = buffer.getChannelData(0);
+  const barW = 2, gap = 1, n = Math.max(1, Math.floor(w / (barW + gap)));
+  const per = Math.max(1, Math.floor(data.length / n));
+  const peaks = new Float32Array(n); let top = 0;
+  for (let i = 0; i < n; i++) {
+    let m = 0; const s = i * per, st = Math.max(1, Math.floor(per / 150));
+    for (let j = 0; j < per; j += st) { const v = Math.abs(data[s + j] || 0); if (v > m) m = v; }
+    peaks[i] = m; if (m > top) top = m;
+  }
+  g.fillStyle = color;
+  for (let i = 0; i < n; i++) {
+    const bh = Math.max(2, (peaks[i] / (top || 1)) * h * 0.86);
+    g.fillRect(i * (barW + gap), (h - bh) / 2, barW, bh);
+  }
+}
+const cssVar = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+function drawAll() { KEYS.forEach(k => drawWave($(`[data-wave="${k}"] canvas`), buffers[k], cssVar(COLOR_VAR[k]))); }
+window.addEventListener('resize', () => { if (!views.result.hidden && buffers.vocals) drawAll(); });
+window.addEventListener('themechange', () => { if (!views.result.hidden && buffers.vocals) drawAll(); });
+
+const fmt = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+const now = () => playing ? Math.min(ctx.currentTime - startedAt, duration) : offset;
+
+function updateUI() {
+  const t = now();
+  $$('.head').forEach(h => h.style.left = (t / duration * 100) + '%');
+  $('#time').textContent = `${fmt(t)} / ${fmt(duration)}`;
+  $('#icon-play').style.display = playing ? 'none' : '';
+  $('#icon-pause').style.display = playing ? '' : 'none';
+  $('#play').setAttribute('aria-label', playing ? '일시정지' : '재생');
+}
+function tick() {
+  updateUI();
+  if (playing && now() >= duration) { offset = 0; stop(); return; }
+  if (playing) raf = requestAnimationFrame(tick);
+}
+function play() {
+  if (playing) return;
+  ctx.resume();
+  // 5개 트랙이 같은 시각에 시작하도록 한 번에 예약
+  const t0 = ctx.currentTime + 0.05;
+  sources = KEYS.map(k => {
+    const s = ctx.createBufferSource(); s.buffer = buffers[k]; s.connect(gains[k]);
+    s.start(t0, offset); return s;
+  });
+  startedAt = t0 - offset; playing = true; tick();
+}
+function stop() {
+  if (playing) offset = Math.max(0, Math.min(ctx.currentTime - startedAt, duration));
+  sources.forEach(s => { try { s.stop(); } catch (e) {} });
+  sources = []; playing = false; cancelAnimationFrame(raf);
+  if (!views.result.hidden) updateUI();
+}
+$('#play').onclick = () => playing ? stop() : play();
+
+$$('[data-wave]').forEach(el => el.addEventListener('click', e => {
+  const r = el.getBoundingClientRect();
+  const t = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * duration;
+  const was = playing; stop(); offset = t; if (was) play(); else updateUI();
+}));
+function applyGain(k) { gains[k].gain.value = muted[k] ? 0 : vols[k]; }
+$$('[data-vol]').forEach(el => el.oninput = () => { vols[el.dataset.vol] = el.value / 100; applyGain(el.dataset.vol); });
+$$('[data-mute]').forEach(el => el.onclick = () => {
+  const k = el.dataset.mute; muted[k] = !muted[k];
+  el.setAttribute('aria-pressed', muted[k]); applyGain(k);
+});
+document.addEventListener('keydown', e => {
+  if (e.code === 'Space' && !views.result.hidden && e.target.tagName !== 'INPUT' && e.target.tagName !== 'BUTTON') { e.preventDefault(); $('#play').click(); }
+});
+</script>
+</body>
+</html>
