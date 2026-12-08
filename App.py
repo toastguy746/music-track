@@ -7,10 +7,13 @@
 실행:  python app.py   →  브라우저에서 http://127.0.0.1:5000
 필요:  pip install flask demucs numpy
 """
+import os
 import re
+import shutil
 import subprocess
 import sys
 import threading
+import time
 import uuid
 import wave
 import webbrowser
@@ -31,7 +34,27 @@ LABELS = {"vocals": "보컬", "bass": "베이스", "guitar": "기타", "drums": 
 app = Flask(__name__, static_folder=None)
 app.config["MAX_CONTENT_LENGTH"] = 300 * 1024 * 1024  # 300MB
 
-jobs = {}  # job_id -> {status, progress, message, name}
+jobs = {}  # job_id -> {status, progress, message, name, created}
+
+# 서버(Render 등)에서 메모리를 아끼려면 환경변수 DEMUCS_SEGMENT=5 처럼 지정 (기본: 모델 기본값)
+SEGMENT = os.environ.get("DEMUCS_SEGMENT", "")
+KEEP_SECONDS = 60 * 60  # 1시간 지난 작업 폴더는 정리
+
+
+def cleanup_old_jobs() -> None:
+    cutoff = time.time() - KEEP_SECONDS
+    for jid, j in list(jobs.items()):
+        if j.get("created", 0) < cutoff and j.get("status") in ("done", "error"):
+            shutil.rmtree(WORK / jid, ignore_errors=True)
+            jobs.pop(jid, None)
+
+
+def _has_cuda() -> bool:
+    try:
+        import torch
+        return torch.cuda.is_available()
+    except Exception:  # noqa: BLE001
+        return False
 
 
 def _read_pcm16(path: Path):
@@ -66,9 +89,12 @@ def run_job(job_id: str, src: Path) -> None:
     out = WORK / job_id / "out"
     cmd = [
         sys.executable, "-m", "demucs",
-        "-n", MODEL,
-        "-o", str(out), str(src),
+        "-n", MODEL, "--device", "cpu" if os.environ.get("DEMUCS_CPU") else "cuda" if _has_cuda() else "cpu",
+        "-j", "1",
     ]
+    if SEGMENT:
+        cmd += ["--segment", SEGMENT]
+    cmd += ["-o", str(out), str(src)]
     job["status"] = "running"
     try:
         proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
@@ -108,13 +134,14 @@ def upload():
     if ext not in ALLOWED:
         return jsonify(error="지원하지 않는 형식입니다. (mp3, wav, flac, m4a, ogg, aac)"), 400
 
+    cleanup_old_jobs()
     job_id = uuid.uuid4().hex[:12]
     job_dir = WORK / job_id
     job_dir.mkdir(parents=True)
     src = job_dir / f"song{ext}"  # 한글/특수문자 파일명 문제를 피하려고 이름 고정
     f.save(src)
 
-    jobs[job_id] = {"status": "queued", "progress": 0, "message": "", "name": Path(f.filename).stem}
+    jobs[job_id] = {"status": "queued", "progress": 0, "message": "", "name": Path(f.filename).stem, "created": time.time()}
     threading.Thread(target=run_job, args=(job_id, src), daemon=True).start()
     return jsonify(job_id=job_id)
 
@@ -141,6 +168,7 @@ def stem(job_id, stem):
 
 
 if __name__ == "__main__":
+    # 내 컴퓨터에서 실행: python app.py  (서버에서는 gunicorn이 app:app 을 실행)
     url = "http://127.0.0.1:5000"
     threading.Timer(1.0, lambda: webbrowser.open(url)).start()
     print(f"서버 시작: {url}")

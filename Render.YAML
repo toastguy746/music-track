@@ -1,0 +1,5 @@
+services:
+  - type: web
+    name: stem-separator
+    runtime: docker
+    plan: free

@@ -1,0 +1,6 @@
+# torch / torchaudio 는 Dockerfile 에서 CPU 버전으로 따로 설치합니다.
+# 내 컴퓨터에서 실행할 때는: pip install torch torchaudio  (또는 pytorch.org 안내대로)
+flask
+gunicorn
+numpy<2
+demucs

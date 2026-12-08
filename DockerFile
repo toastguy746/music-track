@@ -1,0 +1,27 @@
+FROM python:3.10-slim
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ffmpeg \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+
+# CPU 전용 torch (용량·메모리 절약)
+RUN pip install --no-cache-dir torch==2.1.2 torchaudio==2.1.2 \
+    --index-url https://download.pytorch.org/whl/cpu
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+
+# 모델을 빌드할 때 미리 내려받아 첫 요청이 느려지지 않게 함
+ENV TORCH_HOME=/app/.cache/torch
+RUN python -c "from demucs.pretrained import get_model; get_model('htdemucs_6s')"
+
+COPY app.py index.html ./
+
+ENV PORT=10000 \
+    DEMUCS_CPU=1 \
+    DEMUCS_SEGMENT=5
+EXPOSE 10000
+
+# 작업 상태를 메모리(jobs)에 두므로 worker는 반드시 1개
+CMD gunicorn app:app --bind 0.0.0.0:${PORT} --workers 1 --threads 4 --timeout 600
